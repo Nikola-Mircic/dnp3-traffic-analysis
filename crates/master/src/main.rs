@@ -26,7 +26,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(20000);
 
-    // master = 2, outstation = 1 (same as the Python version)
     let mut client = ClientChannel::new(
         &host,
         port,
@@ -42,11 +41,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Box::new(NoopAssociationInformation),
         )
         .await?;
-
-    // class scan of all event classes every 10 seconds
-    /*let _poll = association
-        .add_poll(ReadRequest::ClassScan(Classes::new(false, EventClasses::all())), Duration::from_secs(10))
-        .await?;*/
 
     client.enable().await?;
     println!("Initialization complete");
