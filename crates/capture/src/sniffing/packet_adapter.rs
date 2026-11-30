@@ -50,7 +50,7 @@ fn parse_application_header(reader: &mut BufferReader, parse_iin: bool) -> Appli
     let control = reader.u8();
     header.fir = control & 0x80 != 0;
     header.fin = control & 0x40 != 0;
-    header.confirm_requested = control & 0x20 == 1;
+    header.confirm_requested = control & 0x20 != 0;
     header.unsolicited = control & 0x10 == 0x10;
     header.sequence = control & 0x0F;
 

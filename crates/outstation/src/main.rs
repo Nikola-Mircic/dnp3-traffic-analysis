@@ -71,7 +71,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Running. Type a command, `exit` or press Ctrl+C to quit.");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     loop {
-        print!("outstation> ");
         std::io::stdout().flush()?;
         tokio::select! {
             line = lines.next_line() => match line? {
