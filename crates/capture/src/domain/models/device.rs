@@ -1,11 +1,22 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::fmt::Formatter;
 use crate::domain::models::dnp3_packet::Dnp3Point;
 
 #[derive(Default)]
+pub enum DeviceType {
+    #[default]
+    Unknown,
+    Master,
+    Outstation
+}
+
+#[derive(Default)]
 pub struct Device {
-    address: String,
+    dnp3_address: String,
+    port: String,
+    ip_address: String,
+    mac_address: String,
+    dev_type: DeviceType,
     attributes: HashMap<String, String>,
     binary_input_points: Vec<Dnp3Point>,
     analog_input_points: Vec<Dnp3Point>,
@@ -16,15 +27,18 @@ pub struct Device {
 }
 
 impl Device {
-    pub fn new(address: String) -> Self{
+    pub fn new(mac_address:String, ip_address: String, port: String, dnp3_address: String) -> Self{
         Device{
-            address,
+            mac_address,
+            ip_address,
+            port,
+            dnp3_address,
             ..Default::default()
         }
     }
 
-    pub fn set_address(&mut self, address: String) {
-        self.address = address;
+    pub fn set_device_type(&mut self, device_type: DeviceType) {
+        self.dev_type = device_type;
     }
 
     pub fn set_attribute(&mut self, key: String, value: String) {
@@ -58,7 +72,19 @@ impl Device {
 
 impl fmt::Display for Device {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Device: {}", self.address)?;
+        let mut address = self.mac_address.clone();
+
+        if address.is_empty() && !self.ip_address.is_empty() && !self.port.is_empty() {
+            address = format!("{}:{}", self.ip_address, self.port);
+        }
+
+        if address.is_empty() {
+            address = self.dnp3_address.clone();
+        } else {
+            address = format!("{}/{}", address, self.dnp3_address);
+        }
+
+        writeln!(f, "Device: {}", address)?;
 
         if !self.attributes.is_empty() {
             writeln!(f)?;

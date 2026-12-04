@@ -1,6 +1,8 @@
 use std::env;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use chrono::format::parse;
+use etherparse::{Ipv4Slice, LinkSlice, NetSlice, PacketHeaders, SlicedPacket, TransportSlice};
 use crate::error::CaptureError;
 use crate::sniffing::console_processor::ConsoleProcessor;
 use crate::sniffing::live_packet_source::LivePacketSource;
@@ -8,12 +10,21 @@ use crate::sniffing::packet_adapter::PcapPacketAdapter;
 use domain::traits::packet_adapter::PacketAdapter;
 use domain::traits::packet_processor::PacketProcessor;
 use domain::traits::packet_source::PacketSource;
-use pcap::Device;
+use pcap::{Device, Linktype};
+use crate::domain::models::dnp3_packet::Dnp3Frame;
+use crate::sniffing::file_packet_source::FilePacketSource;
 
 mod domain;
 mod sniffing;
 pub mod error;
 mod util;
+
+fn fmt_mac(m: &[u8]) -> String {
+    format!(
+        "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+        m[0], m[1], m[2], m[3], m[4], m[5]
+    )
+}
 
 fn select_device() -> Device {
     let devices = Device::list().unwrap();
@@ -40,18 +51,95 @@ fn select_device() -> Device {
 fn process_packets<S, P>(source: &mut S, processor: &P, running: &Arc<AtomicBool>)
 where S: PacketSource, P: PacketProcessor {
     let adapter = PcapPacketAdapter{};
+    let linktype = source.get_link_type();
+
     for packet in source {
         if !running.load(Ordering::SeqCst) {
             break;
         }
 
-        let frame = adapter.adapt(packet.as_slice());
-        match frame {
-            Ok(frame) => {
-                processor.process_packet(&frame);
+        let data = packet.as_slice();
+
+        let parsed = match linktype {
+            Linktype::ETHERNET => SlicedPacket::from_ethernet(data),
+            // Loopback: 4-byte address family, then the IP packet.
+            Linktype::NULL | Linktype::LOOP => match data.get(4..) {
+                Some(ip) => SlicedPacket::from_ip(ip),
+                None => return,
             },
-            Err(CaptureError::NotDNP3Packet) => continue,
-            Err(e) => {println!("Error: {:?}", e);},
+            Linktype::RAW => SlicedPacket::from_ip(data),
+            other => {
+                eprintln!("unsupported link type: {other:?}");
+                continue;
+            }
+        };
+
+        let headers = parsed.unwrap();
+
+        let mut src_mac = String::new();
+        let mut dst_mac = String::new();
+
+        // Try to parse MAC addresses
+        match headers.link {
+            Some(LinkSlice::Ethernet2(eth)) => {
+                src_mac = fmt_mac(&eth.source());
+                dst_mac = fmt_mac(&eth.destination());
+            }
+            Some(LinkSlice::LinuxSll(lsll)) => {
+                src_mac = fmt_mac(&lsll.sender_address()[..5])
+            }
+            None => println!("No link found!"),
+            _ => println!("Unsupported link type!"),
+        }
+
+
+        // Try to parse IP addresses
+        let mut src_ip = String::new();
+        let mut dst_ip = String::new();
+        match headers.net {
+            Some(NetSlice::Ipv4(ip)) => {
+                src_ip = ip.header().source_addr().to_string();
+                dst_ip = ip.header().destination_addr().to_string();
+            },
+            Some(NetSlice::Ipv6(ip)) => {
+                src_ip = ip.header().source_addr().to_string();
+                dst_ip = ip.header().destination_addr().to_string();
+            },
+            _ => println!("Unsupported net layer [ARP]"),
+        }
+
+        // Try to parse ports and payload from transport layer
+        let mut src_port = String::new();
+        let mut dst_port = String::new();
+        let mut payload:&[u8] = &[];
+
+        match &headers.transport {
+            Some(TransportSlice::Tcp(tcp)) => {
+                src_port = tcp.source_port().to_string();
+                dst_port = tcp.destination_port().to_string();
+                payload = tcp.payload();
+            }
+            Some(TransportSlice::Udp(udp)) => {
+                src_port = udp.source_port().to_string();
+                dst_port = udp.destination_port().to_string();
+                payload = udp.payload();
+            }
+            _ => {}
+        }
+
+        // Parse DNP3 frame from payload
+        let mut dnp3_frame = Dnp3Frame::default();
+
+        if !payload.is_empty() {
+            let addapted = adapter.adapt(payload);
+            match addapted {
+                Ok(frame) => {
+                    dnp3_frame = frame.clone();
+                    processor.process_packet(&frame);
+                },
+                Err(CaptureError::NotDNP3Packet) => continue,
+                Err(e) => {println!("Error: {:?}", e);},
+            }
         }
     }
 }
@@ -76,7 +164,7 @@ fn main() {
     let mut source = LivePacketSource::from_dev(&device);
 
     source.use_savefile("dump.pcap");
-    //let mut source = FilePacketSource::new("./crates/capture/dnp3.pcap");
+    // let mut source = FilePacketSource::new("dump.pcap");
 
     let processor = ConsoleProcessor;
 

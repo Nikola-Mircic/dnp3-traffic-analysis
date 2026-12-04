@@ -1,6 +1,6 @@
 use crate::domain::traits::packet_source::PacketSource;
 use crate::error::CaptureError;
-use pcap::{Capture, Offline};
+use pcap::{Capture, Linktype, Offline};
 use std::path::Path;
 
 pub struct FilePacketSource{
@@ -50,5 +50,9 @@ impl PacketSource for FilePacketSource {
             Ok(packet) => Ok(packet.data),
             Err(e) => Err(CaptureError::PcapError(e))
         }
+    }
+
+    fn get_link_type(&self) -> Linktype {
+        self.capture.get_datalink()
     }
 }
