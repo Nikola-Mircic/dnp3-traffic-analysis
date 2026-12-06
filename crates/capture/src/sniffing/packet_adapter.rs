@@ -186,16 +186,16 @@ impl PacketAdapter for PcapPacketAdapter {
             return Ok(frame);
         }
 
-        frame.transport = parse_transport_header(&mut reader);
-        frame.application = parse_application_header(&mut reader, !frame.data_link.control.dir);
+        frame.transport = Some(parse_transport_header(&mut reader));
+        frame.application = Some(parse_application_header(&mut reader, !frame.data_link.control.dir));
 
         let source = if frame.data_link.control.dir { "Master" } else { "Outstation" };
 
-        let message = format!("{:?} from {}", frame.application.function_code, source);
+        let message = format!("{:?} from {}", frame.application.clone().unwrap().function_code, source);
 
         println!("{}", message);
 
-        frame.objects = parse_objects(&mut reader);
+        frame.objects = Some(parse_objects(&mut reader));
 
         Ok(frame)
     }

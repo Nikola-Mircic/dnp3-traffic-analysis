@@ -1,8 +1,4 @@
-use std::env;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use chrono::format::parse;
-use etherparse::{Ipv4Slice, LinkSlice, NetSlice, PacketHeaders, SlicedPacket, TransportSlice};
+use crate::domain::models::dnp3_packet::Dnp3Frame;
 use crate::error::CaptureError;
 use crate::sniffing::console_processor::ConsoleProcessor;
 use crate::sniffing::live_packet_source::LivePacketSource;
@@ -10,14 +6,17 @@ use crate::sniffing::packet_adapter::PcapPacketAdapter;
 use domain::traits::packet_adapter::PacketAdapter;
 use domain::traits::packet_processor::PacketProcessor;
 use domain::traits::packet_source::PacketSource;
+use etherparse::{LinkSlice, NetSlice, SlicedPacket, TransportSlice};
 use pcap::{Device, Linktype};
-use crate::domain::models::dnp3_packet::Dnp3Frame;
-use crate::sniffing::file_packet_source::FilePacketSource;
+use std::env;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 mod domain;
 mod sniffing;
 pub mod error;
 mod util;
+mod state_monitoring;
 
 fn fmt_mac(m: &[u8]) -> String {
     format!(
@@ -48,7 +47,7 @@ fn select_device() -> Device {
     devices.get(selected).unwrap().clone()
 }
 
-fn process_packets<S, P>(source: &mut S, processor: &P, running: &Arc<AtomicBool>)
+fn process_packets<S, P>(source: &mut S, processor: &mut P, running: &Arc<AtomicBool>)
 where S: PacketSource, P: PacketProcessor {
     let adapter = PcapPacketAdapter{};
     let linktype = source.get_link_type();
@@ -166,9 +165,9 @@ fn main() {
     source.use_savefile("dump.pcap");
     // let mut source = FilePacketSource::new("dump.pcap");
 
-    let processor = ConsoleProcessor;
+    let mut processor = ConsoleProcessor;
 
-    process_packets(&mut source, &processor, &running);
+    process_packets(&mut source, &mut processor, &running);
 
     println!("Done");
 }
