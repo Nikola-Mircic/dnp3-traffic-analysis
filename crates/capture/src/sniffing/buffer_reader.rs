@@ -14,6 +14,8 @@ impl<'a> BufferReader<'a> {
         self.buf.len() - self.pos
     }
 
+    pub fn total(&self) -> usize { self.buf.len() }
+
     pub fn eof(&self) -> bool {
         self.pos >= self.buf.len()
     }

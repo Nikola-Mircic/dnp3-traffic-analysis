@@ -1,6 +1,6 @@
 use crate::domain::traits::packet_source::PacketSource;
 use crate::error::CaptureError;
-use pcap::{Active, Capture, Device, Savefile};
+use pcap::{Active, Capture, Device, Linktype, Savefile};
 
 pub struct LivePacketSource {
     capture: Capture<Active>,
@@ -56,6 +56,10 @@ impl PacketSource for LivePacketSource {
             },
             Err(e) => Err(CaptureError::PcapError(e))
         }
+    }
+
+    fn get_link_type(&self) -> Linktype {
+        self.capture.get_datalink()
     }
 }
 
