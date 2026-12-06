@@ -28,7 +28,7 @@ impl<'a> StateBuilder<'a> {
 
 impl PacketProcessor for StateBuilder<'_> {
     fn process_packet(&mut self, frame: &Dnp3Frame) -> () {
-        match frame.data_link.control.primary {
+        match frame.data_link.control.dir {
             true => {
                 self.manager.set_type(self.sender as u32, DeviceType::Master);
                 self.manager.set_type(self.receiver as u32, DeviceType::Outstation);
