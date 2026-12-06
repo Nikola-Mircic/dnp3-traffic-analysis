@@ -2,6 +2,7 @@ use crate::domain::enums::FunctionCode;
 use crate::domain::models::device::{Device, DeviceType};
 use crate::domain::models::dnp3_packet::Dnp3Frame;
 
+#[derive(Debug)]
 pub struct DeviceManager {
     devices: Vec<Device>
 }

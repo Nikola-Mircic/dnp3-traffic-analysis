@@ -1,3 +1,4 @@
+use chrono::DateTime;
 use crate::domain::enums::*;
 use crate::domain::models::dnp3_packet::*;
 use crate::domain::models::dnp3_packet::OpType::PulseOn;
@@ -173,12 +174,14 @@ impl PacketAdapter for PcapPacketAdapter {
             return Err(CaptureError::FormatError("Invalid packet".to_string()));
         }
 
+        frame.captured_at = chrono::offset::Utc::now();
+
         frame.data_link = parse_data_link_header(&mut reader);
 
         // Value of length field plus 1 because it doesn't count itself
-        let expected_buf_size = frame.data_link.frame_length + 1;
+        let expected_buf_size = frame.data_link.frame_length as usize + 1;;
 
-        if reader.total() != expected_buf_size as usize {
+        if reader.total() != expected_buf_size {
             return Err(CaptureError::FormatError(format!("Buffer size differ from expected {}/{}", reader.total(), frame.data_link.frame_length)));
         }
 

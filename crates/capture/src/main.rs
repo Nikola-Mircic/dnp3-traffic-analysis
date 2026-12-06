@@ -11,6 +11,8 @@ use pcap::{Device, Linktype};
 use std::env;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use crate::state_monitoring::device_manager::DeviceManager;
+use crate::state_monitoring::state_builder::StateBuilder;
 
 mod domain;
 mod sniffing;
@@ -47,8 +49,7 @@ fn select_device() -> Device {
     devices.get(selected).unwrap().clone()
 }
 
-fn process_packets<S, P>(source: &mut S, processor: &mut P, running: &Arc<AtomicBool>)
-where S: PacketSource, P: PacketProcessor {
+fn process_packets(source: &mut dyn PacketSource, state_builder: &mut StateBuilder, running: &Arc<AtomicBool>) {
     let adapter = PcapPacketAdapter{};
     let linktype = source.get_link_type();
 
@@ -133,9 +134,14 @@ where S: PacketSource, P: PacketProcessor {
             let addapted = adapter.adapt(payload);
             match addapted {
                 Ok(frame) => {
-                    dnp3_frame = frame.clone();
-                    processor.process_packet(&frame);
-                },
+                    // for processor in processors.iter_mut() {
+                    //     processor.process_packet(&frame);
+                    // }
+                    state_builder.select_sender(src_mac, src_ip, src_port, frame.data_link.source.to_string());
+                    state_builder.select_receiver(dst_mac, dst_ip, dst_port, frame.data_link.destination.to_string());
+
+                    state_builder.process_packet(&frame);
+                }
                 Err(CaptureError::NotDNP3Packet) => continue,
                 Err(e) => {println!("Error: {:?}", e);},
             }
@@ -165,9 +171,14 @@ fn main() {
     source.use_savefile("dump.pcap");
     // let mut source = FilePacketSource::new("dump.pcap");
 
-    let mut processor = ConsoleProcessor;
+    let mut manager = DeviceManager::new();
 
-    process_packets(&mut source, &mut processor, &running);
+    let mut console_processor = ConsoleProcessor;
+    let mut state_builder = StateBuilder::new(&mut manager);
+
+    let mut processors: [&mut dyn PacketProcessor; 1] = [&mut state_builder]; // &mut console_processor*
+
+    process_packets(&mut source, &mut state_builder, &running);
 
     println!("Done");
 }

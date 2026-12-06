@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use crate::domain::enums::FunctionCode;
-use crate::domain::models::device::{Device, DeviceType};
+use crate::domain::models::device::{push_snapshot, Device, DeviceType, PointHistory};
 use crate::domain::models::dnp3_packet::{Dnp3Frame, Dnp3Object, Dnp3Point, OpType, PointValue};
 use crate::domain::models::snapshot::Snapshot;
 use crate::domain::traits::packet_processor::PacketProcessor;
@@ -17,18 +17,17 @@ impl<'a> StateBuilder<'a> {
         StateBuilder { manager, sender: -1, receiver: -1 }
     }
 
-    pub fn select_sender(&mut self, sender: i32) {
-        self.sender = sender;
+    pub fn select_sender(&mut self, mac: String, ip: String, port: String, dnp3_address: String) {
+        self.sender = self.manager.get_device(mac, ip, port, dnp3_address) as i32;
     }
 
-    pub fn select_receiver(&mut self, receiver: i32) {
-        self.receiver = receiver;
+    pub fn select_receiver(&mut self, mac: String, ip: String, port: String, dnp3_address: String) {
+        self.receiver = self.manager.get_device(mac, ip, port, dnp3_address) as i32;
     }
 }
 
 impl PacketProcessor for StateBuilder<'_> {
     fn process_packet(&mut self, frame: &Dnp3Frame) -> () {
-
         match frame.data_link.control.primary {
             true => {
                 self.manager.set_type(self.sender as u32, DeviceType::Master);
@@ -40,6 +39,7 @@ impl PacketProcessor for StateBuilder<'_> {
             }
         }
 
+        // Fallback timestamp for points that don't carry their own.
         let timestamp = frame.captured_at;
 
         if frame.application.is_none() {
@@ -53,6 +53,9 @@ impl PacketProcessor for StateBuilder<'_> {
                 for object in frame.objects.as_ref().unwrap() {
                     record_object(device, object, timestamp);
                 }
+
+                println!("Received response");
+                println!("{:#?}", self.manager);
             }
 
             // Master -> outstation: remember the last commanded value.
@@ -106,14 +109,14 @@ fn record_object(device: &mut Device, object: &Dnp3Object, seen: DateTime<Utc>) 
         return;
     }
 
-    let Some(list) = points_for_group(device, object.group) else {
+    let Some(history) = points_for_group(device, object.group) else {
         return;
     };
 
     // Points with PointValue::None come from header-only objects (e.g. a
     // ranged "any variation" request) and carry no data.
     for point in object.points.iter().filter(|p| p.value != PointValue::None) {
-        update(list, point, seen);
+        record_point(history, point, seen);
     }
 }
 
@@ -136,20 +139,20 @@ fn record_command(device: &mut Device, object: &Dnp3Object, seen: DateTime<Utc>)
                     value: PointValue::Bool(state),
                     ..Dnp3Point::default()
                 };
-                update(&mut device.binary_output_points, &commanded, seen);
+                record_point(&mut device.binary_output_points, &commanded, seen);
             }
         }
         // Analog output setpoint.
         41 => {
             for point in object.points.iter().filter(|p| p.value != PointValue::None) {
-                update(&mut device.analog_output_points, point, seen);
+                record_point(&mut device.analog_output_points, point, seen);
             }
         }
         _ => {}
     }
 }
 
-fn points_for_group(device: &mut Device, group: u8) -> Option<&mut Vec<Snapshot<Dnp3Point>>> {
+fn points_for_group(device: &mut Device, group: u8) -> Option<&mut PointHistory> {
     match group {
         1..=4 => Some(&mut device.binary_input_points),   // binary / double-bit, static + events
         10 | 11 => Some(&mut device.binary_output_points), // binary output status + events
@@ -162,13 +165,14 @@ fn points_for_group(device: &mut Device, group: u8) -> Option<&mut Vec<Snapshot<
     }
 }
 
-// Replace the point or insert it.
-fn update(points: &mut Vec<Snapshot<Dnp3Point>>, point: &Dnp3Point, seen: DateTime<Utc>) {
-    let snapshot = Snapshot { value: point.clone(), timestamp: seen };
-    match points.binary_search_by_key(&point.index, |s| s.value.index) {
-        Ok(i) => points[i] = snapshot,
-        Err(i) => points.insert(i, snapshot),
-    }
+// Append the point to its index's history. The snapshot is stamped with the
+// point's own timestamp when it has one, otherwise with the frame's capture time.
+fn record_point(history: &mut PointHistory, point: &Dnp3Point, seen: DateTime<Utc>) {
+    let snapshot = Snapshot {
+        value: point.clone(),
+        timestamp: point.timestamp.unwrap_or(seen),
+    };
+    push_snapshot(history, snapshot);
 }
 
 fn attribute_name(variation: u8) -> String {

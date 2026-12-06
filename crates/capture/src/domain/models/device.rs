@@ -3,7 +3,17 @@ use std::fmt;
 use crate::domain::models::dnp3_packet::Dnp3Point;
 use crate::domain::models::snapshot::Snapshot;
 
-#[derive(Default, PartialEq)]
+pub type PointHistory = HashMap<u32, Vec<Snapshot<Dnp3Point>>>;
+
+/// Add a snapshot to the history of the point it belongs to
+pub fn push_snapshot(history: &mut PointHistory, snapshot: Snapshot<Dnp3Point>) {
+    let samples = history.entry(snapshot.value.index).or_default();
+
+    let pos = samples.partition_point(|s| s.timestamp <= snapshot.timestamp);
+    samples.insert(pos, snapshot);
+}
+
+#[derive(Default, PartialEq, Debug)]
 pub enum DeviceType {
     #[default]
     Unknown,
@@ -11,7 +21,7 @@ pub enum DeviceType {
     Outstation
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Device {
     pub dnp3_address: String,
     pub port: String,
@@ -19,12 +29,12 @@ pub struct Device {
     pub mac_address: String,
     pub dev_type: DeviceType,
     pub attributes: HashMap<String, String>,
-    pub binary_input_points: Vec<Snapshot<Dnp3Point>>,
-    pub analog_input_points: Vec<Snapshot<Dnp3Point>>,
-    pub counter_points: Vec<Snapshot<Dnp3Point>>,
-    pub frozen_counter_points: Vec<Snapshot<Dnp3Point>>,
-    pub binary_output_points: Vec<Snapshot<Dnp3Point>>,
-    pub analog_output_points: Vec<Snapshot<Dnp3Point>>,
+    pub binary_input_points: PointHistory,
+    pub analog_input_points: PointHistory,
+    pub counter_points: PointHistory,
+    pub frozen_counter_points: PointHistory,
+    pub binary_output_points: PointHistory,
+    pub analog_output_points: PointHistory,
 }
 
 impl Device {
@@ -47,27 +57,27 @@ impl Device {
     }
 
     pub fn add_binary_input_point(&mut self, point: Snapshot<Dnp3Point>) {
-        self.binary_input_points.push(point);
+        push_snapshot(&mut self.binary_input_points, point);
     }
 
     pub fn add_analog_input_point(&mut self, point: Snapshot<Dnp3Point>) {
-        self.analog_input_points.push(point);
+        push_snapshot(&mut self.analog_input_points, point);
     }
 
     pub fn add_counter_point(&mut self, point: Snapshot<Dnp3Point>) {
-        self.counter_points.push(point);
+        push_snapshot(&mut self.counter_points, point);
     }
 
     pub fn add_frozen_counter_point(&mut self, point: Snapshot<Dnp3Point>) {
-        self.frozen_counter_points.push(point);
+        push_snapshot(&mut self.frozen_counter_points, point);
     }
 
     pub fn add_binary_output_point(&mut self, point: Snapshot<Dnp3Point>) {
-        self.binary_output_points.push(point);
+        push_snapshot(&mut self.binary_output_points, point);
     }
 
     pub fn add_analog_output_point(&mut self, point: Snapshot<Dnp3Point>) {
-        self.analog_output_points.push(point);
+        push_snapshot(&mut self.analog_output_points, point);
     }
 }
 
@@ -96,7 +106,7 @@ impl fmt::Display for Device {
             }
         }
 
-        let groups: [(&str, &Vec<Snapshot<Dnp3Point>>); 6] = [
+        let groups: [(&str, &PointHistory); 6] = [
             ("Binary Inputs", &self.binary_input_points),
             ("Analog Inputs", &self.analog_input_points),
             ("Counters", &self.counter_points),
@@ -105,15 +115,21 @@ impl fmt::Display for Device {
             ("Analog Outputs", &self.analog_output_points),
         ];
 
-        for (name, points) in groups {
-            if points.is_empty() {
+        for (name, history) in groups {
+            if history.is_empty() {
                 continue;
             }
             writeln!(f)?;
             writeln!(f, "{name}")?;
             writeln!(f)?;
-            for point in points {
-                writeln!(f, "- {}: {}", point.value.index, point.value.value)?;
+            // HashMap order is arbitrary, so sort by point index for display.
+            let mut indices: Vec<u32> = history.keys().copied().collect();
+            indices.sort_unstable();
+            // Show the latest value of every point that has been seen.
+            for index in indices {
+                if let Some(latest) = history[&index].last() {
+                    writeln!(f, "- {}: {}", index, latest.value.value)?;
+                }
             }
         }
 
