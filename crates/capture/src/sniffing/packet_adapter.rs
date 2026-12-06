@@ -1,5 +1,7 @@
+use chrono::DateTime;
 use crate::domain::enums::*;
 use crate::domain::models::dnp3_packet::*;
+use crate::domain::models::dnp3_packet::OpType::PulseOn;
 use crate::domain::traits::packet_adapter::PacketAdapter;
 use crate::error::CaptureError;
 use crate::sniffing::buffer_reader::BufferReader;
@@ -50,7 +52,7 @@ fn parse_application_header(reader: &mut BufferReader, parse_iin: bool) -> Appli
     let control = reader.u8();
     header.fir = control & 0x80 != 0;
     header.fin = control & 0x40 != 0;
-    header.confirm_requested = control & 0x20 != 0;
+    
     header.unsolicited = control & 0x10 == 0x10;
     header.sequence = control & 0x0F;
 
@@ -163,21 +165,40 @@ impl PacketAdapter for PcapPacketAdapter {
 
         let mut frame = Dnp3Frame::default();
 
-        let mut reader = BufferReader::new(dnp3_data?.leak());
+        let data = dnp3_data?.leak();
 
-        reader.skip(2); // Skip 0x05 and 0x64 bytes
+        // Skip 0x05 and 0x64 bytes
+        let mut reader = BufferReader::new(&data[2..]);
+
+        if reader.remaining() < 5 {
+            return Err(CaptureError::FormatError("Invalid packet".to_string()));
+        }
+
+        frame.captured_at = chrono::offset::Utc::now();
 
         frame.data_link = parse_data_link_header(&mut reader);
-        frame.transport = parse_transport_header(&mut reader);
-        frame.application = parse_application_header(&mut reader, !frame.data_link.control.dir);
+
+        // Value of length field plus 1 because it doesn't count itself
+        let expected_buf_size = frame.data_link.frame_length as usize + 1;;
+
+        if reader.total() != expected_buf_size {
+            return Err(CaptureError::FormatError(format!("Buffer size differ from expected {}/{}", reader.total(), frame.data_link.frame_length)));
+        }
+
+        if reader.remaining() == 0 {
+            return Ok(frame);
+        }
+
+        frame.transport = Some(parse_transport_header(&mut reader));
+        frame.application = Some(parse_application_header(&mut reader, !frame.data_link.control.dir));
 
         let source = if frame.data_link.control.dir { "Master" } else { "Outstation" };
 
-        let message = format!("{:?} from {}", frame.application.function_code, source);
+        let message = format!("{:?} from {}", frame.application.clone().unwrap().function_code, source);
 
         println!("{}", message);
 
-        frame.objects = parse_objects(&mut reader);
+        frame.objects = Some(parse_objects(&mut reader));
 
         Ok(frame)
     }

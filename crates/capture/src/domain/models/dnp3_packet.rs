@@ -134,7 +134,7 @@ pub struct ApplicationHeader {
 pub struct Dnp3Frame {
     pub captured_at: DateTime<Utc>,
     pub data_link: DataLinkHeader,
-    pub transport: TransportHeader,
-    pub application: ApplicationHeader,
-    pub objects: Vec<Dnp3Object>,
+    pub transport: Option<TransportHeader>,
+    pub application: Option<ApplicationHeader>,
+    pub objects: Option<Vec<Dnp3Object>>,
 }
