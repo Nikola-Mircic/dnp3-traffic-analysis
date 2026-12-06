@@ -1,5 +1,6 @@
 use crate::domain::enums::*;
 use crate::domain::models::dnp3_packet::*;
+use crate::domain::models::dnp3_packet::OpType::PulseOn;
 use crate::domain::traits::packet_adapter::PacketAdapter;
 use crate::error::CaptureError;
 use crate::sniffing::buffer_reader::BufferReader;
@@ -163,11 +164,28 @@ impl PacketAdapter for PcapPacketAdapter {
 
         let mut frame = Dnp3Frame::default();
 
-        let mut reader = BufferReader::new(dnp3_data?.leak());
+        let data = dnp3_data?.leak();
 
-        reader.skip(2); // Skip 0x05 and 0x64 bytes
+        // Skip 0x05 and 0x64 bytes
+        let mut reader = BufferReader::new(&data[2..]);
+
+        if reader.remaining() < 5 {
+            return Err(CaptureError::FormatError("Invalid packet".to_string()));
+        }
 
         frame.data_link = parse_data_link_header(&mut reader);
+
+        // Value of length field plus 1 because it doesn't count itself
+        let expected_buf_size = frame.data_link.frame_length + 1;
+
+        if reader.total() != expected_buf_size as usize {
+            return Err(CaptureError::FormatError(format!("Buffer size differ from expected {}/{}", reader.total(), frame.data_link.frame_length)));
+        }
+
+        if reader.remaining() == 0 {
+            return Ok(frame);
+        }
+
         frame.transport = parse_transport_header(&mut reader);
         frame.application = parse_application_header(&mut reader, !frame.data_link.control.dir);
 
