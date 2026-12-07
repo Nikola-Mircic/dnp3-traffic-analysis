@@ -10,3 +10,4 @@ pcap = {version = "2.5.0", features = ["capture-stream"]}
 log = "0.4.34"
 ctrlc = "3.5.2"
 etherparse = "0.21.1"
+clap = { version = "4.6.10", features = ["derive"] }

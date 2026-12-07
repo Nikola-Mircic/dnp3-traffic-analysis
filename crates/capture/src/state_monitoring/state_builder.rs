@@ -1,3 +1,4 @@
+use std::sync::{Arc, Mutex};
 use chrono::{DateTime, Utc};
 use crate::domain::enums::FunctionCode;
 use crate::domain::models::device::{push_snapshot, Device, DeviceType, PointHistory};
@@ -6,36 +7,38 @@ use crate::domain::models::snapshot::Snapshot;
 use crate::domain::traits::packet_processor::PacketProcessor;
 use crate::state_monitoring::device_manager::DeviceManager;
 
-pub struct StateBuilder<'a> {
-    manager: &'a mut DeviceManager,
+pub struct StateBuilder {
+    manager: Arc<Mutex<DeviceManager>>,
     sender: i32,
-    receiver: i32
+    receiver: i32,
 }
 
-impl<'a> StateBuilder<'a> {
-    pub fn new(manager: &'a mut DeviceManager) -> StateBuilder<'a> {
-        StateBuilder { manager, sender: -1, receiver: -1 }
+impl StateBuilder {
+    pub fn new(manager: Arc<Mutex<DeviceManager>>) -> Self {
+        Self { manager, sender: -1, receiver: -1 }
     }
 
     pub fn select_sender(&mut self, mac: String, ip: String, port: String, dnp3_address: String) {
-        self.sender = self.manager.get_device(mac, ip, port, dnp3_address) as i32;
+        self.sender = self.manager.lock().unwrap().get_device(mac, ip, port, dnp3_address) as i32;
     }
 
     pub fn select_receiver(&mut self, mac: String, ip: String, port: String, dnp3_address: String) {
-        self.receiver = self.manager.get_device(mac, ip, port, dnp3_address) as i32;
+        self.receiver = self.manager.lock().unwrap().get_device(mac, ip, port, dnp3_address) as i32;
     }
 }
 
-impl PacketProcessor for StateBuilder<'_> {
+impl PacketProcessor for StateBuilder {
     fn process_packet(&mut self, frame: &Dnp3Frame) -> () {
+        let mut manager = self.manager.lock().unwrap();
+
         match frame.data_link.control.dir {
             true => {
-                self.manager.set_type(self.sender as u32, DeviceType::Master);
-                self.manager.set_type(self.receiver as u32, DeviceType::Outstation);
+                manager.set_type(self.sender as u32, DeviceType::Master);
+                manager.set_type(self.receiver as u32, DeviceType::Outstation);
             }
             false => {
-                self.manager.set_type(self.sender as u32, DeviceType::Outstation);
-                self.manager.set_type(self.receiver as u32, DeviceType::Master);
+                manager.set_type(self.sender as u32, DeviceType::Outstation);
+                manager.set_type(self.receiver as u32, DeviceType::Master);
             }
         }
 
@@ -49,35 +52,32 @@ impl PacketProcessor for StateBuilder<'_> {
         match frame.application.as_ref().unwrap().function_code {
             // Outstation -> master: the sender's point values.
             FunctionCode::Response | FunctionCode::UnsolicitedResponse => {
-                let device = self.manager.get_device_mut(self.sender);
+                let device = manager.get_device_mut(self.sender);
                 for object in frame.objects.as_ref().unwrap() {
                     record_object(device, object, timestamp);
                 }
-
-                println!("Received response");
-                println!("{:#?}", self.manager);
             }
 
             // Master -> outstation: remember the last commanded value.
             // Select is skipped: it only arms the point, Operate executes it.
             FunctionCode::Operate | FunctionCode::DirectOperate | FunctionCode::DirectOperateNr => {
-                let device = self.manager.get_device_mut(self.receiver);
+                let device = manager.get_device_mut(self.receiver);
                 for object in frame.objects.as_ref().unwrap() {
                     record_command(device, object, timestamp);
                 }
             }
 
             FunctionCode::ColdRestart => {
-                self.manager.get_device_mut(self.receiver).set_attribute("last_restart".into(), "cold".into());
+                manager.get_device_mut(self.receiver).set_attribute("last_restart".into(), "cold".into());
             }
             FunctionCode::WarmRestart => {
-                self.manager.get_device_mut(self.receiver).set_attribute("last_restart".into(), "warm".into());
+                manager.get_device_mut(self.receiver).set_attribute("last_restart".into(), "warm".into());
             }
             FunctionCode::EnableUnsolicited => {
-                self.manager.get_device_mut(self.receiver).set_attribute("unsolicited".into(), "enabled".into());
+                manager.get_device_mut(self.receiver).set_attribute("unsolicited".into(), "enabled".into());
             }
             FunctionCode::DisableUnsolicited => {
-                self.manager.get_device_mut(self.receiver).set_attribute("unsolicited".into(), "disabled".into());
+                manager.get_device_mut(self.receiver).set_attribute("unsolicited".into(), "disabled".into());
             }
 
             // Nothing to learn about device state from these

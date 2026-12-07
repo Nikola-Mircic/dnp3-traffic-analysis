@@ -12,6 +12,10 @@ impl DeviceManager {
         DeviceManager { devices: Vec::new() }
     }
 
+    pub fn devices(&self) -> &[Device] {
+        &self.devices
+    }
+
     fn find_by_address(&self, mac: &String, ip: &String, port: &String, dnp3_address: &String) -> i32 {
         for device in self.devices.iter().enumerate() {
             if device.1.mac_address != *mac {

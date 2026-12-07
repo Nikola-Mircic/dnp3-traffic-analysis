@@ -8,9 +8,10 @@ use domain::traits::packet_processor::PacketProcessor;
 use domain::traits::packet_source::PacketSource;
 use etherparse::{LinkSlice, NetSlice, SlicedPacket, TransportSlice};
 use pcap::{Device, Linktype};
-use std::env;
-use std::sync::Arc;
+use std::{env, thread};
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
+use crate::cli::ctx::Ctx;
 use crate::state_monitoring::device_manager::DeviceManager;
 use crate::state_monitoring::state_builder::StateBuilder;
 
@@ -19,6 +20,7 @@ mod sniffing;
 pub mod error;
 mod util;
 mod state_monitoring;
+mod cli;
 
 fn fmt_mac(m: &[u8]) -> String {
     format!(
@@ -88,7 +90,7 @@ fn process_packets(source: &mut dyn PacketSource, state_builder: &mut StateBuild
             Some(LinkSlice::LinuxSll(lsll)) => {
                 src_mac = fmt_mac(&lsll.sender_address()[..5])
             }
-            None => println!("No link found!"),
+            None => {},
             _ => println!("Unsupported link type!"),
         }
 
@@ -171,14 +173,18 @@ fn main() {
     source.use_savefile("dump.pcap");
     // let mut source = FilePacketSource::new("dump.pcap");
 
-    let mut manager = DeviceManager::new();
+    let manager = Arc::new(Mutex::new(DeviceManager::new()));
 
-    let mut console_processor = ConsoleProcessor;
-    let mut state_builder = StateBuilder::new(&mut manager);
+    let capture = {
+        let manager = manager.clone();
+        let running = running.clone();
+        thread::spawn(move || {
+            let mut state_builder = StateBuilder::new(manager);
+            process_packets(&mut source, &mut state_builder, &running);
+        })
+    };
 
-    let mut processors: [&mut dyn PacketProcessor; 1] = [&mut state_builder]; // &mut console_processor*
-
-    process_packets(&mut source, &mut state_builder, &running);
-
-    println!("Done");
+    Ctx::new(manager).repl();
+    running.store(false, Ordering::SeqCst);
+    let _ = capture.join();
 }

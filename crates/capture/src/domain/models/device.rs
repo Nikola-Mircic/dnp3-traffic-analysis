@@ -3,12 +3,12 @@ use std::fmt;
 use crate::domain::models::dnp3_packet::Dnp3Point;
 use crate::domain::models::snapshot::Snapshot;
 
+/// Snapshots of every point of one type, keyed by point index, oldest first.
 pub type PointHistory = HashMap<u32, Vec<Snapshot<Dnp3Point>>>;
 
-/// Add a snapshot to the history of the point it belongs to
+/// Add a snapshot to its point's history, keeping the history sorted by time.
 pub fn push_snapshot(history: &mut PointHistory, snapshot: Snapshot<Dnp3Point>) {
     let samples = history.entry(snapshot.value.index).or_default();
-
     let pos = samples.partition_point(|s| s.timestamp <= snapshot.timestamp);
     samples.insert(pos, snapshot);
 }
@@ -18,7 +18,7 @@ pub enum DeviceType {
     #[default]
     Unknown,
     Master,
-    Outstation
+    Outstation,
 }
 
 #[derive(Default, Debug)]
@@ -38,51 +38,20 @@ pub struct Device {
 }
 
 impl Device {
-    pub fn new(mac_address:String, ip_address: String, port: String, dnp3_address: String) -> Self{
-        Device{
-            mac_address,
-            ip_address,
-            port,
-            dnp3_address,
-            ..Default::default()
-        }
-    }
-
-    pub fn set_device_type(&mut self, device_type: DeviceType) {
-        self.dev_type = device_type;
+    pub fn new(mac_address: String, ip_address: String, port: String, dnp3_address: String) -> Self {
+        Device { mac_address, ip_address, port, dnp3_address, ..Default::default() }
     }
 
     pub fn set_attribute(&mut self, key: String, value: String) {
         self.attributes.insert(key, value);
     }
 
-    pub fn add_binary_input_point(&mut self, point: Snapshot<Dnp3Point>) {
-        push_snapshot(&mut self.binary_input_points, point);
+    /// Display adapter for address, type and attributes (no points).
+    pub fn info(&self) -> DeviceInfo<'_> {
+        DeviceInfo(self)
     }
 
-    pub fn add_analog_input_point(&mut self, point: Snapshot<Dnp3Point>) {
-        push_snapshot(&mut self.analog_input_points, point);
-    }
-
-    pub fn add_counter_point(&mut self, point: Snapshot<Dnp3Point>) {
-        push_snapshot(&mut self.counter_points, point);
-    }
-
-    pub fn add_frozen_counter_point(&mut self, point: Snapshot<Dnp3Point>) {
-        push_snapshot(&mut self.frozen_counter_points, point);
-    }
-
-    pub fn add_binary_output_point(&mut self, point: Snapshot<Dnp3Point>) {
-        push_snapshot(&mut self.binary_output_points, point);
-    }
-
-    pub fn add_analog_output_point(&mut self, point: Snapshot<Dnp3Point>) {
-        push_snapshot(&mut self.analog_output_points, point);
-    }
-}
-
-impl fmt::Display for Device {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn write_info(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut address = self.mac_address.clone();
 
         if address.is_empty() && !self.ip_address.is_empty() && !self.port.is_empty() {
@@ -96,6 +65,7 @@ impl fmt::Display for Device {
         }
 
         writeln!(f, "Device: {}", address)?;
+        writeln!(f, "Type: {:?}", self.dev_type)?;
 
         if !self.attributes.is_empty() {
             writeln!(f)?;
@@ -106,6 +76,11 @@ impl fmt::Display for Device {
             }
         }
 
+        Ok(())
+    }
+
+    /// Latest value of every point, ordered by index.
+    fn write_points(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let groups: [(&str, &PointHistory); 6] = [
             ("Binary Inputs", &self.binary_input_points),
             ("Analog Inputs", &self.analog_input_points),
@@ -119,20 +94,37 @@ impl fmt::Display for Device {
             if history.is_empty() {
                 continue;
             }
-            writeln!(f)?;
-            writeln!(f, "{name}")?;
-            writeln!(f)?;
-            // HashMap order is arbitrary, so sort by point index for display.
-            let mut indices: Vec<u32> = history.keys().copied().collect();
-            indices.sort_unstable();
-            // Show the latest value of every point that has been seen.
-            for index in indices {
-                if let Some(latest) = history[&index].last() {
-                    writeln!(f, "- {}: {}", index, latest.value.value)?;
+            writeln!(f, "\n{name}\n")?;
+            let mut points: Vec<_> = history.iter().collect();
+            points.sort_by_key(|(index, _)| **index);
+            for (index, samples) in points {
+                if let Some(latest) = samples.last() {
+                    if latest.value.flags.is_some() {
+                        writeln!(f, "- {}: {} {:?}", index, latest.value.value, latest.value.flags.as_ref().unwrap().active())?;
+                    } else {
+                        writeln!(f, "- {}: {}", index, latest.value.value)?;
+                    }
+
                 }
             }
         }
 
         Ok(())
+    }
+}
+
+/// Display adapter for a device without its points.
+pub struct DeviceInfo<'a>(&'a Device);
+
+impl fmt::Display for DeviceInfo<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.write_info(f)
+    }
+}
+
+impl fmt::Display for Device {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.write_info(f)?;
+        self.write_points(f)
     }
 }
