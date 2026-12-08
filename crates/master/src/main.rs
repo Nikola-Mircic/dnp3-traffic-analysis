@@ -20,7 +20,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt::init();
 
-    let host = std::env::var("OUTSTATION_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+    let host = std::env::var("OUTSTATION_HOST").unwrap_or_else(|_| "192.168.1.11".into());
     let port: u16 = std::env::var("OUTSTATION_PORT")
         .ok()
         .and_then(|p| p.parse().ok())

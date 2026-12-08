@@ -15,7 +15,7 @@ pub fn association_config() -> AssociationConfig {
     let mut config = AssociationConfig::new(
         EventClasses::none(), // disable unsolicited on startup: none
         EventClasses::all(),  // enable unsolicited on startup: all
-        Classes::all(),       // startup integrity scan (the opendnp3 default)
+        Classes::none(),      // startup integrity scan (the opendnp3 default)
         EventClasses::none(), // no event scan when "events available" IIN is set
     );
     config.auto_integrity_scan_on_buffer_overflow = false;

@@ -24,9 +24,6 @@ impl DeviceManager {
             if device.1.ip_address != *ip {
                 continue;
             }
-            if device.1.port != *port {
-                continue;
-            }
             if device.1.dnp3_address != *dnp3_address {
                 continue;
             }
