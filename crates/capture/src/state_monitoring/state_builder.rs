@@ -179,7 +179,7 @@ fn attribute_name(variation: u8) -> String {
     match variation {
         247 => "user_device_name".to_string(),
         248 => "serial_number".to_string(),
-        250 => "software_version".to_string(),
+        250 => "product_name".to_string(),
         252 => "manufacturer".to_string(),
         _ => format!("g0v{variation}"),
     }

@@ -26,13 +26,13 @@ impl FilePacketSource {
 }
 
 impl Iterator for FilePacketSource {
-    type Item=Vec<u8>;
+    type Item=Option<Vec<u8>>;
 
     fn next(&mut self) -> Option<Self::Item> {
         let packet = self.next_packet();
 
         match packet {
-            Ok(packet) => {Some(packet.to_vec())},
+            Ok(packet) => {Some(Option::from(packet.to_vec()))},
             Err(CaptureError::PcapError(pcap::Error::NoMorePackets)) => None,
             Err(err) => {
                 println!("{:?}", err);

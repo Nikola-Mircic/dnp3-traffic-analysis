@@ -55,10 +55,13 @@ fn process_packets(source: &mut dyn PacketSource, state_builder: &mut StateBuild
     let adapter = PcapPacketAdapter{};
     let linktype = source.get_link_type();
 
-    for packet in source {
-        if !running.load(Ordering::SeqCst) {
-            break;
-        }
+    for packet_data in source {
+        let Some(packet) = packet_data else {
+            if !running.load(Ordering::SeqCst) {
+                break;
+            }
+            continue;
+        };
 
         let data = packet.as_slice();
 

@@ -64,15 +64,15 @@ impl PacketSource for LivePacketSource {
 }
 
 impl Iterator for LivePacketSource {
-    type Item = Vec<u8>;
+    type Item = Option<Vec<u8>>;
     
     fn next(&mut self) -> Option<Self::Item> {
-        let mut packet = self.next_packet();
+        let packet = self.next_packet();
 
         while packet.is_err() {
-            packet = self.next_packet();
+            return Some(None)
         }
 
-        Some(packet.unwrap().to_vec())
+        Some(Some(packet.unwrap().to_vec()))
     }
 }
