@@ -20,6 +20,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt::init();
 
+    println!("Please select master addres:");
+    let mut input = String::new();
+    std::io::stdin().read_line(&mut input).unwrap();
+
+    let address = input.trim().parse::<u16>().unwrap_or(2);
+
     let host = std::env::var("OUTSTATION_HOST").unwrap_or_else(|_| "192.168.1.11".into());
     let port: u16 = std::env::var("OUTSTATION_PORT")
         .ok()
@@ -29,7 +35,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut client = ClientChannel::new(
         &host,
         port,
-        MasterChannelConfig::new(EndpointAddress::try_new(2)?),
+        MasterChannelConfig::new(EndpointAddress::try_new(address)?),
     );
 
     let association = client
